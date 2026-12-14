@@ -27,8 +27,9 @@ class InventoryItem(models.Model):
         validators=[MinValueValidator(Decimal("0"))],
         help_text="A low-stock alert is raised when quantity falls to or below this level.",
     )
+    # 4 decimals because ingredients are often priced per gram or ml (e.g. 0.0030).
     cost_per_unit = models.DecimalField(
-        max_digits=10, decimal_places=2, default=Decimal("0"), validators=[MinValueValidator(Decimal("0"))]
+        max_digits=12, decimal_places=4, default=Decimal("0"), validators=[MinValueValidator(Decimal("0"))]
     )
     updated_at = models.DateTimeField(auto_now=True)
 
