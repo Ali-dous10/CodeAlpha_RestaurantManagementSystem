@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from django.conf import settings
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
@@ -39,12 +39,24 @@ class Reservation(models.Model):
 
     # Reservations in these states block the table; the others free it up.
     ACTIVE_STATUSES = (Status.PENDING, Status.CONFIRMED, Status.SEATED)
+    MAX_DURATION_MINUTES = 8 * 60
+
+    ALLOWED_TRANSITIONS = {
+        Status.PENDING: {Status.CONFIRMED, Status.CANCELLED},
+        Status.CONFIRMED: {Status.SEATED, Status.CANCELLED, Status.NO_SHOW},
+        Status.SEATED: {Status.COMPLETED},
+        Status.COMPLETED: set(),
+        Status.CANCELLED: set(),
+        Status.NO_SHOW: set(),
+    }
 
     table = models.ForeignKey(Table, on_delete=models.PROTECT, related_name="reservations")
     customer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reservations")
     party_size = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
     reserved_for = models.DateTimeField(help_text="Start time of the reservation.")
-    duration_minutes = models.PositiveSmallIntegerField(default=default_duration)
+    duration_minutes = models.PositiveSmallIntegerField(
+        default=default_duration, validators=[MinValueValidator(15), MaxValueValidator(MAX_DURATION_MINUTES)]
+    )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     special_requests = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -52,6 +64,9 @@ class Reservation(models.Model):
     class Meta:
         ordering = ["reserved_for"]
         indexes = [models.Index(fields=["table", "reserved_for"])]
+
+    def can_transition_to(self, new_status: str) -> bool:
+        return new_status in self.ALLOWED_TRANSITIONS.get(self.status, set())
 
     @property
     def ends_at(self):

@@ -73,3 +73,17 @@ def burger(mains, beef, bun):
     RecipeIngredient.objects.create(menu_item=item, inventory_item=beef, quantity=Decimal("1"))
     RecipeIngredient.objects.create(menu_item=item, inventory_item=bun, quantity=Decimal("1"))
     return item
+
+
+@pytest.fixture
+def table(db):
+    from apps.tables.models import Table
+
+    return Table.objects.create(number=1, capacity=4)
+
+
+@pytest.fixture
+def big_table(db):
+    from apps.tables.models import Table
+
+    return Table.objects.create(number=2, capacity=8)

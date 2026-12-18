@@ -169,6 +169,12 @@ SPECTACULAR_SETTINGS = {
     ),
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {
+        "OrderStatusEnum": "apps.orders.models.Order.Status",
+        "ReservationStatusEnum": "apps.tables.models.Reservation.Status",
+    },
+    # Keeps the token after a page refresh in Swagger UI.
+    "SWAGGER_UI_SETTINGS": {"persistAuthorization": True},
 }
 
 

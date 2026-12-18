@@ -4,10 +4,13 @@ Usage:  python manage.py seed_data
 Safe to run more than once: existing records are reused, not duplicated.
 """
 
+import random
+from datetime import timedelta
 from decimal import Decimal
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.inventory.models import InventoryItem
@@ -86,6 +89,11 @@ TABLES = {
 class Command(BaseCommand):
     help = "Seed the database with demo users, inventory, menu and tables."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--with-orders", action="store_true", help="Also create a week of completed orders, for the reports."
+        )
+
     @transaction.atomic
     def handle(self, *args, **options):
         for username, role, is_superuser in USERS:
@@ -136,5 +144,46 @@ class Command(BaseCommand):
         for number, (capacity, location) in TABLES.items():
             Table.objects.get_or_create(number=number, defaults={"capacity": capacity, "location": location})
 
+        if options["with_orders"]:
+            self._create_order_history()
+
         self.stdout.write(self.style.SUCCESS("Demo data ready."))
         self.stdout.write(f"Log in with any of: {', '.join(u[0] for u in USERS)} / password: {DEMO_PASSWORD}")
+
+    def _create_order_history(self):
+        """A week of orders placed through the real order service, so stock is deducted too."""
+        from apps.inventory.services import adjust_stock
+        from apps.inventory.models import StockMovement
+        from apps.orders.models import Order
+        from apps.orders.services import change_status, place_order
+
+        if Order.objects.exists():
+            self.stdout.write("Orders already exist; skipping order history.")
+            return
+
+        rng = random.Random(42)  # same "random" data on every machine
+        waiter = User.objects.get(username="waiter")
+        manager = User.objects.get(username="manager")
+        dishes = list(MenuItem.objects.all())
+        tables = list(Table.objects.all())
+        now = timezone.now()
+
+        # Make sure the kitchen has enough for a busy week.
+        for item in InventoryItem.objects.all():
+            adjust_stock(item.pk, item.quantity * 4, StockMovement.Reason.RESTOCK, user=manager, note="Weekly delivery")
+
+        for days_ago in range(6, -1, -1):
+            for _ in range(rng.randint(6, 12)):
+                lines = [{"menu_item": d, "quantity": rng.randint(1, 3)} for d in rng.sample(dishes, rng.randint(1, 3))]
+                order_type = rng.choice([Order.OrderType.DINE_IN] * 3 + [Order.OrderType.TAKEAWAY])
+                order, _ = place_order(
+                    created_by=waiter, items=lines, order_type=order_type,
+                    table=rng.choice(tables) if order_type == Order.OrderType.DINE_IN else None,
+                )
+                if days_ago == 0 and rng.random() < 0.3:
+                    continue  # leave some of today's orders open for the dashboard
+                for step in ("preparing", "ready", "completed"):
+                    change_status(order, step, user=waiter)
+                when = now - timedelta(days=days_ago, hours=rng.randint(0, 8))
+                Order.objects.filter(pk=order.pk).update(created_at=when, completed_at=when)
+        self.stdout.write(f"Created {Order.objects.count()} orders over the last 7 days.")
